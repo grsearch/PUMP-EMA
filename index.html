@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>SOL EMA Monitor — Strategy Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet"/>
+<style>
+/* ── Reset & Variables ─────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:        #050A0E;
+  --bg2:       #0B1218;
+  --bg3:       #101820;
+  --border:    #1A2A35;
+  --border2:   #243545;
+  --cyan:      #00E5FF;
+  --cyan-dim:  rgba(0,229,255,.12);
+  --green:     #00FF9C;
+  --green-dim: rgba(0,255,156,.1);
+  --red:       #FF3A5C;
+  --red-dim:   rgba(255,58,92,.1);
+  --yellow:    #FFD600;
+  --yellow-dim:rgba(255,214,0,.1);
+  --text:      #C8D8E8;
+  --text2:     #5E7A8A;
+  --text3:     #38505F;
+  --mono:      'JetBrains Mono',monospace;
+  --sans:      'Space Grotesk',sans-serif;
+  --radius:    6px;
+}
+html{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;min-height:100vh}
+body{display:flex;flex-direction:column;min-height:100vh}
+scrollbar-width:thin;scrollbar-color:var(--border2) transparent;
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+
+/* ── Header ────────────────────────────────────────────── */
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:12px 24px;border-bottom:1px solid var(--border);
+  background:var(--bg2);position:sticky;top:0;z-index:100;
+}
+.logo{display:flex;align-items:center;gap:10px}
+.logo-icon{
+  width:32px;height:32px;border-radius:6px;
+  background:linear-gradient(135deg,var(--cyan),var(--green));
+  display:flex;align-items:center;justify-content:center;
+  font-size:16px;font-weight:700;color:#000;font-family:var(--mono);
+}
+.logo-text{font-family:var(--mono);font-weight:700;font-size:15px;color:var(--cyan);letter-spacing:.05em}
+.logo-sub{font-size:10px;color:var(--text2);letter-spacing:.1em;text-transform:uppercase}
+.header-right{display:flex;align-items:center;gap:16px}
+.ws-status{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--text2)}
+.ws-dot{width:7px;height:7px;border-radius:50%;background:var(--text3);transition:background .3s}
+.ws-dot.connected{background:var(--green);box-shadow:0 0 6px var(--green)}
+.ws-dot.error{background:var(--red);box-shadow:0 0 6px var(--red)}
+.stat-pill{
+  display:flex;align-items:center;gap:6px;
+  background:var(--bg3);border:1px solid var(--border);
+  border-radius:20px;padding:4px 12px;font-family:var(--mono);font-size:11px;
+}
+.stat-pill .label{color:var(--text2)}
+.stat-pill .val{color:var(--cyan);font-weight:600}
+.time-display{font-family:var(--mono);font-size:12px;color:var(--text2)}
+
+/* ── Layout ─────────────────────────────────────────────── */
+.container{flex:1;display:grid;grid-template-columns:1fr 340px;grid-template-rows:auto 1fr;gap:0;overflow:hidden}
+.main-panel{grid-column:1;grid-row:1/3;overflow-y:auto;padding:20px 20px 20px 24px}
+.side-panel{grid-column:2;grid-row:1/3;border-left:1px solid var(--border);overflow-y:auto;display:flex;flex-direction:column}
+
+/* ── Section titles ─────────────────────────────────────── */
+.section-header{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:14px;
+}
+.section-title{
+  font-family:var(--mono);font-size:11px;font-weight:700;
+  letter-spacing:.12em;text-transform:uppercase;color:var(--text2);
+  display:flex;align-items:center;gap:8px;
+}
+.section-title::before{content:'';width:3px;height:12px;background:var(--cyan);border-radius:2px;display:inline-block}
+.badge{
+  background:var(--cyan-dim);color:var(--cyan);
+  border:1px solid rgba(0,229,255,.2);
+  border-radius:10px;padding:1px 8px;font-size:10px;font-family:var(--mono);
+}
+
+/* ── Token cards ─────────────────────────────────────────── */
+#tokens-container{display:flex;flex-direction:column;gap:12px}
+.empty-state{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:60px 20px;color:var(--text3);text-align:center;
+  border:1px dashed var(--border);border-radius:var(--radius);
+}
+.empty-state .icon{font-size:36px;margin-bottom:12px;opacity:.4}
+.empty-state p{font-size:12px;line-height:1.6}
+
+.token-card{
+  background:var(--bg2);border:1px solid var(--border);
+  border-radius:var(--radius);overflow:hidden;
+  transition:border-color .2s;position:relative;
+}
+.token-card:hover{border-color:var(--border2)}
+.token-card.sell{border-left:3px solid var(--red)}
+.token-card.buy{border-left:3px solid var(--green)}
+.token-card.add{border-left:3px solid var(--yellow)}
+
+.card-header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:12px 16px 10px;border-bottom:1px solid var(--border);
+}
+.token-info{display:flex;align-items:center;gap:10px}
+.token-symbol{font-family:var(--mono);font-weight:700;font-size:16px;color:#fff}
+.token-address{
+  font-family:var(--mono);font-size:10px;color:var(--text2);
+  text-decoration:none;border-bottom:1px dashed var(--border2);
+  transition:color .2s;
+}
+.token-address:hover{color:var(--cyan)}
+.signal-badge{
+  padding:3px 10px;border-radius:3px;font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.08em;
+}
+.signal-badge.BUY{background:var(--green-dim);color:var(--green);border:1px solid rgba(0,255,156,.25)}
+.signal-badge.SELL{background:var(--red-dim);color:var(--red);border:1px solid rgba(255,58,92,.25)}
+.signal-badge.ADD{background:var(--yellow-dim);color:var(--yellow);border:1px solid rgba(255,214,0,.25)}
+.signal-badge.WAIT{background:var(--bg3);color:var(--text2);border:1px solid var(--border)}
+
+.card-body{display:grid;grid-template-columns:repeat(6,1fr);gap:0}
+.metric{padding:10px 14px;border-right:1px solid var(--border)}
+.metric:last-child{border-right:none}
+.metric-label{font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--text3);margin-bottom:4px;font-family:var(--mono)}
+.metric-value{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--text)}
+.metric-value.pos{color:var(--green)}
+.metric-value.neg{color:var(--red)}
+.metric-value.cyan{color:var(--cyan)}
+.metric-value.yellow{color:var(--yellow)}
+
+.card-ema{
+  display:flex;align-items:center;gap:0;
+  padding:8px 16px;background:var(--bg3);border-top:1px solid var(--border);
+  font-family:var(--mono);font-size:11px;
+}
+.ema-item{display:flex;align-items:center;gap:6px;margin-right:20px}
+.ema-label{color:var(--text3)}
+.ema-val{font-weight:600}
+.ema-val.fast{color:var(--yellow)}
+.ema-val.slow{color:var(--cyan)}
+.ema-cross-indicator{
+  margin-left:auto;font-size:10px;font-weight:700;letter-spacing:.06em;
+  padding:2px 8px;border-radius:3px;
+}
+.ema-cross-indicator.bearish{background:var(--red-dim);color:var(--red)}
+.ema-cross-indicator.bullish{background:var(--green-dim);color:var(--green)}
+.ema-cross-indicator.neutral{background:var(--bg);color:var(--text3)}
+
+/* Mini candlestick chart */
+.card-chart{padding:8px 16px 10px;border-top:1px solid var(--border)}
+.chart-label{font-family:var(--mono);font-size:9px;color:var(--text3);margin-bottom:4px;letter-spacing:.08em}
+.mini-chart{position:relative;width:100%;height:40px;overflow:hidden}
+.mini-chart svg{width:100%;height:100%}
+
+/* ── Remove button ──────────────────────────────────────── */
+.btn-remove{
+  position:absolute;top:10px;right:10px;
+  background:none;border:1px solid var(--border);border-radius:3px;
+  color:var(--text3);font-size:11px;padding:2px 6px;cursor:pointer;
+  transition:all .2s;font-family:var(--mono);
+}
+.btn-remove:hover{background:var(--red-dim);color:var(--red);border-color:var(--red)}
+
+/* ── Side panel: signal log ──────────────────────────────── */
+.side-section{padding:16px}
+.side-section+.side-section{border-top:1px solid var(--border)}
+#signal-log{display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 200px);overflow-y:auto}
+.signal-entry{
+  background:var(--bg3);border:1px solid var(--border);
+  border-radius:4px;padding:8px 10px;
+  display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:start;
+  animation:slideIn .25s ease;
+}
+@keyframes slideIn{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+.sig-type{
+  font-family:var(--mono);font-size:10px;font-weight:700;padding:1px 6px;border-radius:2px;
+}
+.sig-type.BUY{background:var(--green-dim);color:var(--green)}
+.sig-type.SELL{background:var(--red-dim);color:var(--red)}
+.sig-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sig-symbol{font-family:var(--mono);font-size:11px;font-weight:600;color:#fff}
+.sig-reason{font-size:10px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sig-time{font-family:var(--mono);font-size:9px;color:var(--text3);white-space:nowrap}
+.sig-status{font-family:var(--mono);font-size:9px;font-weight:600}
+.sig-status.sent{color:var(--green)}
+.sig-status.error{color:var(--red)}
+
+/* ── Stats bar ───────────────────────────────────────────── */
+.stats-bar{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:0;
+  border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--bg2);overflow:hidden;margin-bottom:20px;
+}
+.stats-bar-item{padding:12px 16px;border-right:1px solid var(--border)}
+.stats-bar-item:last-child{border-right:none}
+.stats-bar-label{font-size:9px;text-transform:uppercase;letter-spacing:.12em;color:var(--text3);font-family:var(--mono);margin-bottom:4px}
+.stats-bar-value{font-family:var(--mono);font-size:18px;font-weight:700;color:var(--cyan)}
+
+/* ── Config panel ────────────────────────────────────────── */
+.config-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.config-item{
+  background:var(--bg3);border:1px solid var(--border);
+  border-radius:4px;padding:8px 10px;
+}
+.config-label{font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--text3);font-family:var(--mono);margin-bottom:3px}
+.config-value{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--yellow)}
+
+/* ── Toast notifications ─────────────────────────────────── */
+#toast-container{
+  position:fixed;bottom:20px;right:20px;
+  display:flex;flex-direction:column;gap:8px;z-index:9999;
+}
+.toast{
+  background:var(--bg2);border:1px solid var(--border2);
+  border-radius:6px;padding:10px 14px;min-width:240px;max-width:320px;
+  display:flex;align-items:center;gap:10px;
+  animation:toastIn .25s ease;
+  font-family:var(--mono);font-size:12px;
+}
+@keyframes toastIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(10px)}}
+.toast.buy{border-left:3px solid var(--green)}
+.toast.sell{border-left:3px solid var(--red)}
+.toast.info{border-left:3px solid var(--cyan)}
+
+/* ── Pulse animation for new tokens ─────────────────────── */
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.pulse{animation:pulse 1.5s ease infinite}
+
+/* ── Responsive ──────────────────────────────────────────── */
+@media(max-width:900px){
+  .container{grid-template-columns:1fr;grid-template-rows:auto auto}
+  .side-panel{grid-column:1;border-left:none;border-top:1px solid var(--border)}
+  .card-body{grid-template-columns:repeat(3,1fr)}
+}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">Σ</div>
+    <div>
+      <div class="logo-text">SOL EMA MONITOR</div>
+      <div class="logo-sub">5s K-Line Strategy System</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="stat-pill"><span class="label">EMA</span><span class="val" id="h-ema">9/20</span></div>
+    <div class="stat-pill"><span class="label">K线</span><span class="val">5s</span></div>
+    <div class="stat-pill"><span class="label">MAX AGE</span><span class="val" id="h-maxage">30min</span></div>
+    <div class="ws-status">
+      <div class="ws-dot" id="ws-dot"></div>
+      <span id="ws-label">连接中...</span>
+    </div>
+    <div class="time-display" id="clock"></div>
+  </div>
+</header>
+
+<!-- Main layout -->
+<div class="container">
+
+  <!-- Main panel: token list -->
+  <div class="main-panel">
+    <!-- Stats bar -->
+    <div class="stats-bar">
+      <div class="stats-bar-item">
+        <div class="stats-bar-label">监控代币</div>
+        <div class="stats-bar-value" id="stat-tokens">0</div>
+      </div>
+      <div class="stats-bar-item">
+        <div class="stats-bar-label">今日信号</div>
+        <div class="stats-bar-value" id="stat-signals">0</div>
+      </div>
+      <div class="stats-bar-item">
+        <div class="stats-bar-label">买入信号</div>
+        <div class="stats-bar-value" style="color:var(--green)" id="stat-buys">0</div>
+      </div>
+      <div class="stats-bar-item">
+        <div class="stats-bar-label">卖出信号</div>
+        <div class="stats-bar-value" style="color:var(--red)" id="stat-sells">0</div>
+      </div>
+    </div>
+
+    <!-- Token whitelist -->
+    <div class="section-header">
+      <span class="section-title">监控白名单 <span class="badge" id="token-count-badge">0</span></span>
+      <span style="font-family:var(--mono);font-size:10px;color:var(--text3)">实时 5s K线 EMA策略</span>
+    </div>
+
+    <div id="tokens-container">
+      <div class="empty-state">
+        <div class="icon">◎</div>
+        <p>等待代币加入白名单<br/>通过扫描服务器发送 webhook 到<br/><code style="color:var(--cyan);font-size:11px">POST /webhook/add-token</code></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Side panel: signals + config -->
+  <div class="side-panel">
+    <!-- Signal log -->
+    <div class="side-section" style="flex:1">
+      <div class="section-header">
+        <span class="section-title">交易信号记录</span>
+        <span class="badge" id="signal-count-badge">0</span>
+      </div>
+      <div id="signal-log">
+        <div style="font-family:var(--mono);font-size:11px;color:var(--text3);text-align:center;padding:30px 0">
+          暂无信号记录
+        </div>
+      </div>
+    </div>
+
+    <!-- Config -->
+    <div class="side-section">
+      <div class="section-header">
+        <span class="section-title">策略配置</span>
+      </div>
+      <div class="config-grid">
+        <div class="config-item">
+          <div class="config-label">快线 EMA</div>
+          <div class="config-value" id="cfg-fast">9</div>
+        </div>
+        <div class="config-item">
+          <div class="config-label">慢线 EMA</div>
+          <div class="config-value" id="cfg-slow">20</div>
+        </div>
+        <div class="config-item">
+          <div class="config-label">K线周期</div>
+          <div class="config-value">5s</div>
+        </div>
+        <div class="config-item">
+          <div class="config-label">确认 Bars</div>
+          <div class="config-value" id="cfg-confirm">2</div>
+        </div>
+        <div class="config-item">
+          <div class="config-label">最大存活</div>
+          <div class="config-value" id="cfg-maxage">30min</div>
+        </div>
+        <div class="config-item">
+          <div class="config-label">运行时间</div>
+          <div class="config-value" id="cfg-uptime">0s</div>
+        </div>
+      </div>
+      <!-- Strategy description -->
+      <div style="margin-top:12px;background:var(--bg3);border:1px solid var(--border);border-radius:4px;padding:10px 12px">
+        <div style="font-family:var(--mono);font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.1em;margin-bottom:6px">卖出策略说明</div>
+        <div style="font-size:11px;color:var(--text2);line-height:1.7">
+          📉 <strong style="color:var(--red)">卖出条件：</strong><br/>
+          EMA9 下穿 EMA20<br/>且 EMA20 方向向下<br/>连续 <span id="desc-confirm" style="color:var(--yellow)">2</span> 根 5s K线确认<br/>
+          <span style="color:var(--text3);font-size:10px;margin-top:4px;display:block">防震荡：需连续多bar确认，避免单根假突破</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast notifications -->
+<div id="toast-container"></div>
+
+<script>
+// ============================================================
+//  Dashboard JS
+// ============================================================
+const WS_URL = `ws://${location.host}/ws`;
+let ws, reconnectTimer;
+let tokenData  = {};
+let signalData = [];
+let statsToday = { signals:0, buys:0, sells:0 };
+
+// ── Clock ────────────────────────────────────────────────────
+function updateClock(){
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString('zh-CN',{hour12:false});
+}
+setInterval(updateClock,1000); updateClock();
+
+// ── WebSocket ────────────────────────────────────────────────
+function connectWS(){
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    setWSDot('connected','已连接');
+  };
+  ws.onmessage = (ev) => {
+    try{ handleMessage(JSON.parse(ev.data)); }catch(e){}
+  };
+  ws.onclose = () => {
+    setWSDot('','断线中...');
+    reconnectTimer = setTimeout(connectWS, 3000);
+  };
+  ws.onerror = () => setWSDot('error','连接错误');
+}
+
+function setWSDot(cls,label){
+  const dot = document.getElementById('ws-dot');
+  const lbl = document.getElementById('ws-label');
+  dot.className = 'ws-dot' + (cls ? ' '+cls : '');
+  lbl.textContent = label;
+}
+
+function handleMessage(msg){
+  switch(msg.type){
+    case 'snapshot':
+      applySnapshot(msg.data);
+      break;
+    case 'update':
+      applyUpdate(msg.data);
+      break;
+    case 'token_added':
+      upsertToken(msg.data);
+      toast(`✅ 新代币加入: ${msg.data.symbol}`, 'info');
+      break;
+    case 'token_removed':
+      removeTokenCard(msg.data.address);
+      break;
+    case 'signal':
+      prependSignal(msg.data);
+      if(msg.data.type==='BUY'){
+        toast(`🟢 买入信号: ${msg.data.symbol}`, 'buy');
+        statsToday.buys++; statsToday.signals++;
+      } else {
+        toast(`🔴 卖出信号: ${msg.data.symbol}\n${msg.data.reason||''}`, 'sell');
+        statsToday.sells++; statsToday.signals++;
+      }
+      updateStats();
+      break;
+  }
+}
+
+function applySnapshot(data){
+  tokenData = {};
+  (data.tokens||[]).forEach(t => { tokenData[t.address] = t; });
+  signalData = data.signalLog || [];
+  renderAllTokens();
+  renderAllSignals();
+  updateStats();
+  updateUptime(data.uptime);
+}
+
+function applyUpdate(data){
+  (data.tokens||[]).forEach(t => { tokenData[t.address] = t; });
+  renderAllTokens();
+  if(data.signalLog) signalData = data.signalLog;
+  renderAllSignals();
+  updateStats();
+  updateUptime(data.uptime);
+}
+
+// ── Render tokens ────────────────────────────────────────────
+function renderAllTokens(){
+  const container = document.getElementById('tokens-container');
+  const tokens = Object.values(tokenData);
+  document.getElementById('token-count-badge').textContent = tokens.length;
+  document.getElementById('stat-tokens').textContent = tokens.length;
+
+  if(!tokens.length){
+    container.innerHTML = `<div class="empty-state">
+      <div class="icon">◎</div>
+      <p>等待代币加入白名单<br/>通过扫描服务器发送 webhook 到<br/><code style="color:var(--cyan);font-size:11px">POST /webhook/add-token</code></p>
+    </div>`;
+    return;
+  }
+
+  // Keep existing cards, update or create
+  tokens.forEach(t => _upsertCardDOM(t));
+
+  // Remove cards no longer in tokenData
+  container.querySelectorAll('.token-card').forEach(card => {
+    if(!tokenData[card.dataset.address]) card.remove();
+  });
+}
+
+const EMA_FAST = 9, EMA_SLOW = 20;
+
+function renderMiniChart(t){
+  const candles = t.recentCandles;
+  if(!candles || candles.length < 2) return '';
+  const W=400, H=40;
+  const prices = candles.map(c=>[c.open,c.high,c.low,c.close]).flat();
+  const mn = Math.min(...prices), mx = Math.max(...prices);
+  const range = mx-mn || 1;
+  const cw = W / candles.length;
+  let rects = '';
+  candles.forEach((c,i)=>{
+    const bull  = c.close >= c.open;
+    const color = bull ? 'var(--green)' : 'var(--red)';
+    const x = i * cw;
+    const bodyTop    = H - ((Math.max(c.open,c.close)-mn)/range)*H;
+    const bodyBottom = H - ((Math.min(c.open,c.close)-mn)/range)*H;
+    const bodyH      = Math.max(1, bodyBottom-bodyTop);
+    const wickTop    = H - ((c.high-mn)/range)*H;
+    const wickBot    = H - ((c.low -mn)/range)*H;
+    rects += `<line x1="${x+cw/2}" y1="${wickTop}" x2="${x+cw/2}" y2="${wickBot}" stroke="${color}" stroke-width="0.7" opacity=".6"/>`;
+    rects += `<rect x="${x+0.5}" y="${bodyTop}" width="${Math.max(1,cw-1)}" height="${bodyH}" fill="${color}" opacity=".8"/>`;
+  });
+  return `<div class="card-chart">
+    <div class="chart-label">5S K线 (最近${candles.length}根)</div>
+    <div class="mini-chart">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${rects}</svg>
+    </div>
+  </div>`;
+}
+
+function removeTokenCard(address){
+  delete tokenData[address];
+  document.querySelector(`.token-card[data-address="${address}"]`)?.remove();
+  document.getElementById('token-count-badge').textContent = Object.keys(tokenData).length;
+  document.getElementById('stat-tokens').textContent = Object.keys(tokenData).length;
+  if(!Object.keys(tokenData).length) renderAllTokens();
+}
+
+// ── Render signals ───────────────────────────────────────────
+function renderAllSignals(){
+  const log = document.getElementById('signal-log');
+  if(!signalData.length){
+    log.innerHTML = `<div style="font-family:var(--mono);font-size:11px;color:var(--text3);text-align:center;padding:30px 0">暂无信号记录</div>`;
+    return;
+  }
+  log.innerHTML = signalData.slice(0,80).map(s=>signalEntryHTML(s)).join('');
+  document.getElementById('signal-count-badge').textContent = signalData.length;
+}
+
+function prependSignal(sig){
+  signalData.unshift(sig);
+  const log = document.getElementById('signal-log');
+  log.querySelector('[data-empty]')?.remove();
+  const el = document.createElement('div');
+  el.innerHTML = signalEntryHTML(sig);
+  log.insertBefore(el.firstChild, log.firstChild);
+  document.getElementById('signal-count-badge').textContent = signalData.length;
+}
+
+function signalEntryHTML(s){
+  const t = new Date(s.time).toLocaleTimeString('zh-CN',{hour12:false});
+  const statusCls = s.status==='sent'?'sent':'error';
+  const statusLbl = s.status==='sent'?'✓ 已发':'✗ 失败';
+  return `<div class="signal-entry">
+    <span class="sig-type ${s.type}">${s.type}</span>
+    <div class="sig-info">
+      <span class="sig-symbol">${s.symbol}</span>
+      <span class="sig-reason">${s.reason||'—'}</span>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
+      <span class="sig-time">${t}</span>
+      <span class="sig-status ${statusCls}">${statusLbl}</span>
+    </div>
+  </div>`;
+}
+
+// ── Stats ─────────────────────────────────────────────────────
+function updateStats(){
+  document.getElementById('stat-signals').textContent = statsToday.signals;
+  document.getElementById('stat-buys').textContent    = statsToday.buys;
+  document.getElementById('stat-sells').textContent   = statsToday.sells;
+}
+
+function updateUptime(s){
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), ss=Math.floor(s%60);
+  document.getElementById('cfg-uptime').textContent = h?`${h}h${m}m`:`${m}m${ss}s`;
+}
+
+// ── Toasts ────────────────────────────────────────────────────
+function toast(msg, type='info'){
+  const c = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  c.appendChild(el);
+  setTimeout(()=>{
+    el.style.animation='toastOut .25s ease forwards';
+    setTimeout(()=>el.remove(),300);
+  }, 4000);
+}
+
+// ── Manual remove ─────────────────────────────────────────────
+async function manualRemove(address, symbol){
+  if(!confirm(`手动移除 ${symbol}？\n将发送卖出信号到交易机器人。`)) return;
+  try{
+    const r = await fetch(`/api/tokens/${address}`, {method:'DELETE'});
+    const d = await r.json();
+    if(d.ok){ toast(`已移除 ${symbol}`, 'info'); removeTokenCard(address); }
+    else toast('移除失败: '+(d.error||'unknown'), 'sell');
+  }catch(e){ toast('网络错误', 'sell'); }
+}
+
+// ── Helpers ───────────────────────────────────────────────────
+function fmtNum(n){
+  if(n>=1e9)  return (n/1e9).toFixed(2)+'B';
+  if(n>=1e6)  return (n/1e6).toFixed(2)+'M';
+  if(n>=1e3)  return (n/1e3).toFixed(1)+'K';
+  return n.toFixed(0);
+}
+
+function upsertToken(t){ tokenData[t.address]=t; _upsertCardDOM(t); }
+
+function _upsertCardDOM(t){
+  const container=document.getElementById('tokens-container');
+  let card=container.querySelector(`.token-card[data-address="${t.address}"]`);
+  if(!card){
+    card=document.createElement('div');
+    card.className='token-card';
+    card.dataset.address=t.address;
+    container.insertBefore(card,container.firstChild);
+    container.querySelector('.empty-state')?.remove();
+  }
+  const sig=t.lastSignal;
+  const pnl=parseFloat(t.pnlPct)||0;
+  const pnlCls=pnl>0?'pos':pnl<0?'neg':'';
+  const pnlStr=t.pnlPct!=null?(pnl>0?'+':'')+t.pnlPct+'%':'—';
+  const ema9=t.ema9!=null?t.ema9.toExponential(3):'—';
+  const ema20=t.ema20!=null?t.ema20.toExponential(3):'—';
+  const bearish=t.ema9!=null&&t.ema20!=null&&t.ema9<t.ema20;
+  const gmgnUrl=`https://gmgn.ai/sol/token/${t.address}`;
+  const shortAddr=t.address.slice(0,6)+'...'+t.address.slice(-4);
+  const ageStr=t.age?t.age+'m':'—';
+  const lpStr=t.lp?'$'+fmtNum(t.lp):'—';
+  const fdvStr=t.fdv?'$'+fmtNum(t.fdv):'—';
+  const priceStr=t.currentPrice?t.currentPrice.toExponential(4):'—';
+  let crossLabel='',crossCls='neutral';
+  if(t.ema9!=null&&t.ema20!=null){
+    if(bearish){crossLabel='EMA9 < EMA20 ↓';crossCls='bearish';}
+    else{crossLabel='EMA9 > EMA20 ↑';crossCls='bullish';}
+  }
+  card.className=`token-card ${t.exitSent?'sell':''}`;
+  card.innerHTML=`
+    <div class="card-header">
+      <div class="token-info">
+        <span class="token-symbol">${t.symbol}</span>
+        <a class="token-address" href="${gmgnUrl}" target="_blank" title="${t.address}">${shortAddr} ↗</a>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="signal-badge ${sig||'WAIT'}">${sig||'MONITORING'}</span>
+        <button class="btn-remove" onclick="manualRemove('${t.address}','${t.symbol}')">✕</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="metric"><div class="metric-label">Symbol</div><div class="metric-value cyan">${t.symbol}</div></div>
+      <div class="metric"><div class="metric-label">Age</div><div class="metric-value">${ageStr}</div></div>
+      <div class="metric"><div class="metric-label">LP</div><div class="metric-value">${lpStr}</div></div>
+      <div class="metric"><div class="metric-label">FDV</div><div class="metric-value">${fdvStr}</div></div>
+      <div class="metric"><div class="metric-label">Price</div><div class="metric-value yellow">${priceStr}</div></div>
+      <div class="metric"><div class="metric-label">总盈亏</div><div class="metric-value ${pnlCls}">${pnlStr}</div></div>
+    </div>
+    <div class="card-ema">
+      <div class="ema-item"><span class="ema-label">EMA9</span><span class="ema-val fast">${ema9}</span></div>
+      <div class="ema-item"><span class="ema-label">EMA20</span><span class="ema-val slow">${ema20}</span></div>
+      <div class="ema-item" style="margin-right:0"><span class="ema-label">K线</span><span class="ema-val" style="color:var(--text)">${t.candleCount||0}</span></div>
+      <div class="ema-cross-indicator ${crossCls}">${crossLabel||'WARMING UP'}</div>
+    </div>
+    ${renderMiniChart(t)}
+  `;
+}
+
+// ── Init ──────────────────────────────────────────────────────
+connectWS();
+</script>
+</body>
+</html>
