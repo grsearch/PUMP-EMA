@@ -12,7 +12,7 @@
 //      → else:
 //            send BUY webhook, set buySent=true
 //
-//   3. Every PRICE_POLL_MS (1 s):
+//   3. Every KLINE_INTERVAL_SEC (5 s) — combined price+candle cycle:
 //      → for each token where !exitSent: fetch current price from Birdeye
 //      → append tick {time, price}; set entryPrice on first tick after buySent
 //
@@ -36,8 +36,7 @@ const { sendBuy, sendSell }      = require('./webhookSender');
 const { broadcastToClients }     = require('./wsHub');
 const logger                     = require('./logger');
 
-const KLINE_INTERVAL_SEC = parseInt(process.env.KLINE_INTERVAL_SEC     || '5');
-const PRICE_POLL_MS      = parseInt(process.env.PRICE_POLL_INTERVAL_MS || '1000');
+const KLINE_INTERVAL_SEC = parseInt(process.env.KLINE_INTERVAL_SEC || '5');
 const TOKEN_MAX_AGE_MIN  = parseInt(process.env.TOKEN_MAX_AGE_MINUTES  || '30');
 const FDV_MIN_USD        = parseInt(process.env.FDV_MIN_USD            || '10000');
 const MAX_TICKS_HISTORY  = 60 * 60 * 2; // 2 h of 1 s ticks max in RAM
@@ -52,7 +51,6 @@ class TokenMonitor {
   constructor() {
     this.tokens      = new Map();  // Map<address, TokenState>
     this.signalLog   = [];         // last 200 signal entries
-    this._timer      = null;
     this._klineTimer = null;
     this._metaTimer  = null;
     this._ageTimer   = null;
@@ -166,11 +164,10 @@ class TokenMonitor {
   // ── Start all timers ──────────────────────────────────────────
   start() {
     logger.info(
-      `[Monitor] Starting — poll ${PRICE_POLL_MS}ms | kline ${KLINE_INTERVAL_SEC}s` +
-      ` | FDV_MIN $${FDV_MIN_USD} | max_age ${TOKEN_MAX_AGE_MIN}min`
+      `[Monitor] Starting — cycle ${KLINE_INTERVAL_SEC}s | FDV_MIN $${FDV_MIN_USD} | max_age ${TOKEN_MAX_AGE_MIN}min`
     );
-    this._timer      = setInterval(() => this._pollPrices(),   PRICE_POLL_MS);
-    this._klineTimer = setInterval(() => this._evaluateAll(),  KLINE_INTERVAL_SEC * 1000);
+    // Single cycle: poll prices then immediately evaluate — one API call per token per 5 s
+    this._klineTimer = setInterval(() => this._tickAndEvaluate(), KLINE_INTERVAL_SEC * 1000);
     this._metaTimer  = setInterval(() => {
       this.tokens.forEach(s => this._fetchMeta(s));
     }, 30_000);
@@ -181,21 +178,24 @@ class TokenMonitor {
   }
 
   stop() {
-    [this._timer, this._klineTimer, this._metaTimer, this._ageTimer, this._dashTimer]
+    [this._klineTimer, this._metaTimer, this._ageTimer, this._dashTimer]
       .forEach(t => t && clearInterval(t));
     logger.info('[Monitor] Stopped');
   }
 
-  // ── Poll price for every active token ────────────────────────
-  async _pollPrices() {
+  // ── Combined 5 s cycle: poll price → build candles → evaluate ──
+  // One Birdeye price call per token per 5 s (matches K-line period).
+  // Requests are staggered 50 ms apart to respect rate limits.
+  async _tickAndEvaluate() {
     for (const [addr, state] of this.tokens.entries()) {
       if (state.exitSent) continue;
 
+      // 1. Fetch current price
       const price = await birdeye.getPrice(addr);
       if (price !== null && price > 0) {
         state.currentPrice = price;
         state.ticks.push({ time: Date.now(), price });
-        // Bound memory: keep max 2 h of 1 s ticks
+        // Bound memory: keep max 2 h of ticks
         if (state.ticks.length > MAX_TICKS_HISTORY) {
           state.ticks.splice(0, state.ticks.length - MAX_TICKS_HISTORY);
         }
@@ -204,23 +204,18 @@ class TokenMonitor {
           state.entryPrice = price;
         }
       }
-      await sleep(50); // stagger to respect Birdeye rate limits
-    }
-  }
+      await sleep(50); // stagger requests
 
-  // ── Build 5 s candles & run EMA strategy ─────────────────────
-  async _evaluateAll() {
-    for (const [addr, state] of this.tokens.entries()) {
+      // 2. Evaluate EMA strategy (only for tokens with an open position)
       if (state.exitSent || !state.buySent || !state.ticks.length) continue;
 
-      // Rebuild full candle history from ticks every cycle
       state.candles = buildCandles(state.ticks, KLINE_INTERVAL_SEC);
 
       const result = evaluateSignal(state.candles, state);
       state.ema9   = result.ema9;
       state.ema20  = result.ema20;
 
-      // Live PnL (unrealised)
+      // Live unrealised PnL
       if (state.entryPrice && state.currentPrice) {
         state.pnlPct = (
           (state.currentPrice - state.entryPrice) / state.entryPrice * 100
